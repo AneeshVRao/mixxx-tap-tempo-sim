@@ -15,9 +15,12 @@
 - **In simulation, first_last and least_squares break on a missed or double tap;
   robust_mean and robust_least_squares do not.** Grid model, missed beat: first_last
   8.012, least_squares 8.357, robust_mean 0.450, robust_least_squares 0.267.
-- **Trade-off: robust_mean is weak on a late final tap.** Grid model: robust_mean
-  2.395 vs robust_least_squares 0.723 (interval model: 2.639 vs 1.536).
-  robust_least_squares handles it better but is more complex.
+- **Trade-off on a late final tap: robust_mean is clearly the weakest** (2.395 grid,
+  2.639 interval; tied with first_last). robust_least_squares beats the current
+  mixxx_iqm under the grid model (0.723 vs 1.082) but is slightly worse under the
+  interval model (1.536 vs 1.439), so mixxx_iqm is the more consistent of the two
+  in that case. (truncated_mean is marginally better than mixxx_iqm under both
+  models: 1.055 and 1.425.)
 - **The robust rules were not exercised by the real data.** After Mixxx's 2000 ms
   reset, no session contains a missed or double tap, so robust_mean gives exactly
   the same numbers as first_last on every session.
