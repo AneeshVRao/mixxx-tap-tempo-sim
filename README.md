@@ -1,5 +1,29 @@
 # How accurately do tap-tempo estimators recover the BPM?
 
+## Summary
+
+- **Real taps sit between the two timing models discussed in #10010.** The pooled
+  lag-1 autocorrelation of intervals is −0.215, bootstrap 95% CI [−0.315, −0.106]:
+  it excludes both the grid model (−0.5) and the interval model (0).
+- **On real taps, mixxx_iqm has the highest pooled RMS error and first_last /
+  robust_mean the lowest, but the gains are modest:** 2.199 vs 1.913 BPM
+  (least_squares 1.951). This comes from a small sample: 6 sessions by 2 tappers.
+- **Least squares' large advantage appears only under the grid model.** In
+  simulation (n = 16, sigma 20 ms) it gets 0.260 vs first_last's 0.450 under the
+  grid model, but 1.321 vs 1.240 under the interval model. On real taps it does not
+  beat first_last (pooled 1.951 vs 1.913).
+- **In simulation, first_last and least_squares break on a missed or double tap;
+  robust_mean and robust_least_squares do not.** Grid model, missed beat: first_last
+  8.012, least_squares 8.357, robust_mean 0.450, robust_least_squares 0.267.
+- **Trade-off: robust_mean is weak on a late final tap.** Grid model: robust_mean
+  2.395 vs robust_least_squares 0.723 (interval model: 2.639 vs 1.536).
+  robust_least_squares handles it better but is more complex.
+- **The robust rules were not exercised by the real data.** After Mixxx's 2000 ms
+  reset, no session contains a missed or double tap, so robust_mean gives exactly
+  the same numbers as first_last on every session.
+
+Simulation and analysis code were written with AI assistance (Claude Code). I designed the study, recorded the tapping data, and reviewed the method and every result.
+
 Evidence for Mixxx issue #10010 ("increase BPM tap filter length"). This repo
 simulates a DJ tapping along to a beat and compares how close six estimators get
 to the true tempo.
