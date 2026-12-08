@@ -1,9 +1,11 @@
 """Analyse recorded tapping sessions. Usage: python tap_recording/analyze_taps.py
 
-Reads every tap_recording/data/<name>_<bpm>_<n>[_k].csv (recorded at a known
-tempo) and <name>_live_<timestamp>.csv (tap_live.py, true BPM unknown), and writes
+Reads every tap_recording/data/<name>_<bpm>_<n>[_k].csv (record_taps.py),
+<name>_<bpm>_live_<timestamp>.csv (tap_live.py with --bpm) and
+<name>_live_<timestamp>.csv (tap_live.py without --bpm: true BPM unknown), and writes
 results/real_taps.md with:
-- lag-1 autocorrelation of consecutive intervals per session, within segments (grid model
+- lag-1 autocorrelation of consecutive intervals per session, split at resets and
+  irregular intervals (grid model
   predicts about -0.5, interval model about 0) and the mean across sessions
   with a bootstrap 95% CI (sessions resampled with replacement);
 - the error of all estimators against the true BPM, after the first 4 taps.
@@ -47,7 +49,8 @@ def bootstrap_ci_of_mean(values: list[float], rng: np.random.Generator) -> tuple
 
 
 def parse_file_name(path: Path) -> tuple[str, float | None]:
-    """<name>_<bpm>_<n>[_k].csv -> (name, bpm); <name>_live_<timestamp>.csv -> (name, None)."""
+    """<name>_<bpm>_<n>[_k].csv and <name>_<bpm>_live_<timestamp>.csv -> (name, bpm);
+    <name>_live_<timestamp>.csv -> (name, None)."""
     parts = path.stem.split("_")
     if parts[1] == "live":
         return parts[0], None
@@ -69,27 +72,48 @@ def segment_starts(taps: np.ndarray) -> list[int]:
     return starts
 
 
-def lag1_within_segments(taps: np.ndarray) -> float:
-    """Lag-1 autocorrelation of intervals, never pairing across a reset.
+def lag1_within_segments(taps: np.ndarray, period: float | None = None) -> tuple[float, int]:
+    """Lag-1 autocorrelation of intervals, never pairing across a break.
 
-    The taps are split with the same 2000 ms reset rule as the estimators.
-    Each segment's intervals are centred on that segment's own mean, only
-    neighbouring intervals inside one segment are paired, and the sums are
-    pooled over segments. With a single segment this equals
-    lag1_autocorrelation(np.diff(taps)).
+    Used for lag-1 only; the estimators are not affected. Breaks are:
+    - a reset, i.e. an interval over 2000 ms (the same rule as the estimators);
+    - an irregular interval (a missed beat or double tap): outside 0.5 to 1.5 x
+      the true period, or x the segment's median interval if period is None.
+      The irregular interval itself is dropped.
+    Between breaks are runs of regular intervals. Each run is centred on its own
+    mean, only neighbouring intervals inside one run are paired, and the sums are
+    pooled over runs. With no breaks this equals lag1_autocorrelation(np.diff(taps)).
+
+    Returns (lag-1, number of splits made).
     """
     starts = segment_starts(taps)
     cuts = sorted(set(starts))[1:]            # index of the first tap of each later segment
+    splits = len(cuts)
+    runs = []
+    for segment in np.split(taps, cuts):
+        intervals = np.diff(segment)
+        if len(intervals) == 0:
+            continue
+        reference = period if period is not None else float(np.median(intervals))
+        run = []
+        for interval in intervals:
+            if IRREGULAR_LOW <= interval / reference <= IRREGULAR_HIGH:
+                run.append(interval)
+            else:                             # irregular: drop it and start a new run
+                splits += 1
+                runs.append(run)
+                run = []
+        runs.append(run)
+
     numerator = 0.0
     denominator = 0.0
-    for segment in np.split(taps, cuts):
-        if len(segment) < 3:                  # fewer than 2 intervals: no pair to use
+    for run in runs:
+        if len(run) < 2:                      # no pair to use
             continue
-        d = np.diff(segment)
-        d = d - d.mean()
+        d = np.array(run) - np.mean(run)
         numerator += np.sum(d[:-1] * d[1:])
         denominator += np.sum(d * d)
-    return float(numerator / denominator)
+    return float(numerator / denominator), splits
 
 
 def analyze_session(taps: np.ndarray, bpm: float | None) -> dict:
@@ -100,11 +124,13 @@ def analyze_session(taps: np.ndarray, bpm: float | None) -> dict:
     period = 60000.0 / bpm if bpm is not None else float(np.median(intervals))
     ratio = intervals / period
     regular = (ratio >= IRREGULAR_LOW) & (ratio <= IRREGULAR_HIGH)
+    lag1, lag1_splits = lag1_within_segments(taps, 60000.0 / bpm if bpm is not None else None)
     result = {
         "taps": len(taps),
+        "lag1": lag1,
+        "lag1_splits": lag1_splits,
         "irregular_intervals": int(np.sum(~regular)),
         "interval_sd_ms": float(np.std(intervals[regular], ddof=1)),
-        "lag1": lag1_within_segments(taps),
         "not_locked": None,    # can't tell without the true BPM
     }
     if bpm is None:
@@ -169,21 +195,24 @@ def main(argv: list[str] | None = None) -> None:
         "Grid model (independent error per beat) predicts about -0.5; "
         "interval model (errors accumulate) predicts about 0. "
         "Computed within segments: an interval over 2000 ms is a reset (as in Mixxx), "
-        "and intervals on either side of it are never paired.",
+        "and an irregular interval (outside 0.5 to 1.5 x the true period, or x the "
+        "segment's median interval when the BPM is unknown) is dropped. Intervals on "
+        "either side of a split are never paired. Splits = resets + irregular "
+        "intervals dropped. The estimators do not use these splits.",
         "",
         f"Not locked = final estimate more than {NOT_LOCKED_FRACTION:.0%} away from the "
         "true BPM for every estimator (the tapper did not lock on to the beat).",
         "",
         "| session | true BPM | taps | irregular | interval SD (ms, regular only) "
-        "| not locked | lag-1 |",
-        "|---|---|---|---|---|---|---|",
+        "| not locked | lag-1 splits | lag-1 |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for s in sessions:
         true_bpm = "unknown" if s["bpm"] is None else f"{s['bpm']:g}"
         locked_text = {None: "n/a", True: "YES", False: "no"}[s["not_locked"]]
         lines.append(f"| {s['file']} | {true_bpm} | {s['taps']} | "
                      f"{s['irregular_intervals']} | {s['interval_sd_ms']:.1f} | "
-                     f"{locked_text} | {s['lag1']:.3f} |")
+                     f"{locked_text} | {s['lag1_splits']} | {s['lag1']:.3f} |")
 
     locked = [s for s in sessions if not s["not_locked"]]
     groups = [("all sessions", sessions),

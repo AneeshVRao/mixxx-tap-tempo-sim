@@ -7,7 +7,8 @@ From the 5th tap, the window shows the BPM from mixxx_iqm (what Mixxx uses
 today), robust_mean and robust_least_squares. A pause over 2 seconds starts a
 new session, as in Mixxx. With --bpm, each method's error is shown too.
 
-Taps are saved to tap_recording/data/<name>_live_<timestamp>.csv, one
+Taps are saved to tap_recording/data/<name>_<bpm>_live_<timestamp>.csv with
+--bpm, or <name>_live_<timestamp>.csv without it (true BPM unknown), one
 timestamp (ms, from time.perf_counter) per line, like record_taps.py.
 """
 
@@ -105,7 +106,8 @@ def main() -> None:
             root.destroy()
             return
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        path = DATA_DIR / f"{args.name}_live_{time.strftime('%Y%m%d-%H%M%S')}.csv"
+        bpm_part = "" if args.bpm is None else f"{args.bpm:g}_"   # analysis reads the BPM from here
+        path = DATA_DIR / f"{args.name}_{bpm_part}live_{time.strftime('%Y%m%d-%H%M%S')}.csv"
         path.write_text("".join(f"{t!r}\n" for t in all_taps))
         show(segment)
         lines = [f"FINAL (last session, {len(segment)} taps)"]

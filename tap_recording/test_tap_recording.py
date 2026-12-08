@@ -69,15 +69,18 @@ def test_lag1_within_segments_ignores_the_pause():
     taps = np.concatenate([first, second])
     # Across the pause, the one 15 s interval dominates and hides the -0.5.
     assert abs(lag1_autocorrelation(np.diff(taps)) - (-0.5)) > 0.3
-    assert abs(lag1_within_segments(taps) - (-0.5)) < 0.05
+    lag1, splits = lag1_within_segments(taps)
+    assert abs(lag1 - (-0.5)) < 0.05
+    assert splits == 1
     # One segment: identical to the plain lag-1.
-    assert lag1_within_segments(first) == pytest.approx(lag1_autocorrelation(np.diff(first)))
+    assert lag1_within_segments(first)[0] == pytest.approx(lag1_autocorrelation(np.diff(first)))
 
 
 def test_unknown_bpm_session_is_in_lag1_only(tmp_path):
     from analyze_taps import main
     rng = np.random.default_rng(3)
     assert parse_file_name(tmp_path / "bob_live_20261208-120000.csv") == ("bob", None)
+    assert parse_file_name(tmp_path / "carol_128_live_20261208-120000.csv") == ("carol", 128.0)
     # A live session (unknown BPM) with grid-model taps and one missed beat.
     live = np.arange(40) * 500.0 + rng.normal(0, 10, 40)
     live = np.delete(live, 20)
@@ -85,14 +88,35 @@ def test_unknown_bpm_session_is_in_lag1_only(tmp_path):
     assert result["irregular_intervals"] == 1      # judged against the median interval
     assert result["not_locked"] is None
     assert "running_error" not in result
-    assert result["lag1"] == lag1_within_segments(live)   # same lag-1 as known-BPM sessions
+    assert (result["lag1"], result["lag1_splits"]) == lag1_within_segments(live)
+    assert result["lag1_splits"] == 1             # the missed beat
     # End to end: one known-BPM session and one live session.
     np.savetxt(tmp_path / "alice_120_30.csv", np.arange(30) * 500.0 + rng.normal(0, 10, 30))
     np.savetxt(tmp_path / "bob_live_20261208-120000.csv", live)
+    np.savetxt(tmp_path / "carol_120_live_20261208-120000.csv", live)   # live, BPM given
     out = tmp_path / "report.md"
     main(["--data-dir", str(tmp_path), "--out", str(out)])
     lag1_part, error_part = out.read_text(encoding="utf-8").split("## RMS error")
     assert "| bob_live_20261208-120000.csv | unknown |" in lag1_part
-    assert "n = 2" in lag1_part                    # pooled lag-1 includes both sessions
+    assert "n = 3" in lag1_part                    # pooled lag-1 includes all sessions
+    assert "| carol_120_live_20261208-120000.csv | 120 |" in lag1_part
+    assert "carol_120_live" in error_part          # live with --bpm: in the error tables
     assert "alice_120_30.csv" in error_part
     assert "bob_live" not in error_part            # skipped in the error tables
+
+
+def test_lag1_split_at_missed_beat():
+    # 200 grid-model sessions of 40 taps (true lag-1 = -0.5), each with one missed beat.
+    rng = np.random.default_rng(4)
+    unsplit, known_bpm, unknown_bpm = [], [], []
+    for _ in range(200):
+        taps = np.delete(np.arange(40) * 500.0 + rng.normal(0, 20, 40), 20)
+        unsplit.append(lag1_autocorrelation(np.diff(taps)))
+        lag1, splits = lag1_within_segments(taps, 500.0)
+        assert splits == 1
+        known_bpm.append(lag1)
+        unknown_bpm.append(lag1_within_segments(taps)[0])   # segment median as reference
+    # Unsplit, the ~1000 ms interval drags lag-1 towards 0; split, it is near -0.5 again.
+    assert np.mean(unsplit) > -0.2
+    assert abs(np.mean(known_bpm) - (-0.5)) < 0.06
+    assert abs(np.mean(unknown_bpm) - (-0.5)) < 0.06

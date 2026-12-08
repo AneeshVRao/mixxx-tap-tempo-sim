@@ -6,18 +6,18 @@ Irregular = intervals outside 0.5 to 1.5 x the true period (missed beats, double
 
 ## Lag-1 autocorrelation of intervals
 
-Grid model (independent error per beat) predicts about -0.5; interval model (errors accumulate) predicts about 0. Computed within segments: an interval over 2000 ms is a reset (as in Mixxx), and intervals on either side of it are never paired.
+Grid model (independent error per beat) predicts about -0.5; interval model (errors accumulate) predicts about 0. Computed within segments: an interval over 2000 ms is a reset (as in Mixxx), and an irregular interval (outside 0.5 to 1.5 x the true period, or x the segment's median interval when the BPM is unknown) is dropped. Intervals on either side of a split are never paired. Splits = resets + irregular intervals dropped. The estimators do not use these splits.
 
 Not locked = final estimate more than 5% away from the true BPM for every estimator (the tapper did not lock on to the beat).
 
-| session | true BPM | taps | irregular | interval SD (ms, regular only) | not locked | lag-1 |
-|---|---|---|---|---|---|---|
-| aneesh_120_30.csv | 120 | 30 | 0 | 31.9 | no | -0.118 |
-| aneesh_140_31.csv | 140 | 31 | 0 | 19.1 | no | -0.289 |
-| aneesh_90_30.csv | 90 | 30 | 1 | 46.6 | no | -0.293 |
-| rahul_120_30.csv | 120 | 30 | 0 | 36.3 | no | -0.424 |
-| rahul_140_30.csv | 140 | 30 | 0 | 20.0 | no | -0.153 |
-| rahul_90_30.csv | 90 | 30 | 0 | 26.0 | no | -0.011 |
+| session | true BPM | taps | irregular | interval SD (ms, regular only) | not locked | lag-1 splits | lag-1 |
+|---|---|---|---|---|---|---|---|
+| aneesh_120_30.csv | 120 | 30 | 0 | 31.9 | no | 0 | -0.118 |
+| aneesh_140_31.csv | 140 | 31 | 0 | 19.1 | no | 0 | -0.289 |
+| aneesh_90_30.csv | 90 | 30 | 1 | 46.6 | no | 1 | -0.293 |
+| rahul_120_30.csv | 120 | 30 | 0 | 36.3 | no | 0 | -0.424 |
+| rahul_140_30.csv | 140 | 30 | 0 | 20.0 | no | 0 | -0.153 |
+| rahul_90_30.csv | 90 | 30 | 0 | 26.0 | no | 0 | -0.011 |
 
 - Pooled lag-1 (all sessions, n = 6): mean -0.215, bootstrap 95% CI [-0.315, -0.106]
 - Pooled lag-1 (excluding not-locked sessions, n = 6): mean -0.215, bootstrap 95% CI [-0.314, -0.105]

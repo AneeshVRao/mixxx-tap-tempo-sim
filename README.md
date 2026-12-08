@@ -63,9 +63,9 @@ twice. A pause of more than 2 seconds starts over, just like Mixxx. Press Esc wh
 you are done to see the final BPMs; press Esc again to close the window.
 
 **Share:** your taps are saved in `tap_recording/data/` as
-`yourname_live_<date-time>.csv`. Attach those files to a comment on
-[mixxxdj/mixxx#10010](https://github.com/mixxxdj/mixxx/issues/10010). If you used
-`--bpm`, say which BPM in the comment, because the file name does not record it.
+`yourname_live_<date-time>.csv`, or `yourname_<bpm>_live_<date-time>.csv` if you
+used `--bpm` (so the BPM travels with the file). Attach those files to a comment on
+[mixxxdj/mixxx#10010](https://github.com/mixxxdj/mixxx/issues/10010).
 
 **The three methods, in plain language:**
 - **mixxx_iqm** is what Mixxx does today: it takes the gaps between your recent
@@ -85,7 +85,7 @@ Reproduce everything (plots, table, `summary.json`) with one command:
 
 ```
 pip install -r requirements.txt
-python -m pytest        # 47 tests, includes Mixxx's own IQM test vectors
+python -m pytest        # 48 tests, includes Mixxx's own IQM test vectors
 python simulate.py      # takes several minutes, random seed 20261207
 ```
 
@@ -363,9 +363,11 @@ classic two-level tapping model (Wing & Kristofferson, 1973) predicts.
    hidden.
 4. `python tap_recording/analyze_taps.py` writes `results/real_taps.md`. That file
    contains the lag-1 autocorrelation per session and its mean across sessions,
-   computed within segments (intervals on either side of a reset, an interval over
-   2000 ms, are never paired),
-   with a bootstrap 95% CI (sessions resampled 10,000 times). The mean is reported
+   split at every reset (an interval over 2000 ms) and every irregular interval
+   (outside 0.5 to 1.5 × the true period; the irregular interval is dropped), so
+   intervals on either side of a split are never paired. The number of splits is
+   reported per session. Only lag-1 uses these splits, not the estimators. The mean comes
+   with a bootstrap 95% CI (sessions resampled 10,000 times) and is reported
    for all sessions and again for sessions with no irregular intervals (any
    interval outside 0.5 to 1.5 × the true period). The file also gives, for all
    six estimators, the RMS error of the BPM that would be shown after each tap
