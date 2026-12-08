@@ -1,7 +1,8 @@
 # Real tapping data
 
 6 sessions. Errors in BPM. Estimates are taken after every tap from tap 5 on (when Mixxx first shows a BPM).
-Irregular = intervals outside 0.5 to 1.5 x the true period (missed beats, double taps).
+Irregular = intervals outside 0.5 to 1.5 x the true period (missed beats, double taps); for sessions with unknown true BPM the median interval is used instead.
+0 of 6 sessions have unknown true BPM (tap_live.py without --bpm): they are in the lag-1 analysis only, not in the error tables.
 
 ## Lag-1 autocorrelation of intervals
 
@@ -23,6 +24,8 @@ Not locked = final estimate more than 5% away from the true BPM for every estima
 - Pooled lag-1 (sessions with no irregular intervals, n = 5): mean -0.199, bootstrap 95% CI [-0.336, -0.082]
 
 ## RMS error of the estimate shown after each tap (tap 5 to the end)
+
+Known true BPM only (6 sessions).
 
 | session | mixxx_iqm | first_last | truncated_mean | least_squares | robust_least_squares | robust_mean |
 |---|---|---|---|---|---|---|

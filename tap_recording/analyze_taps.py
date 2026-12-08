@@ -1,11 +1,13 @@
 """Analyse recorded tapping sessions. Usage: python tap_recording/analyze_taps.py
 
-Reads every tap_recording/data/<name>_<bpm>_<n>[_k].csv and writes
+Reads every tap_recording/data/<name>_<bpm>_<n>[_k].csv (recorded at a known
+tempo) and <name>_live_<timestamp>.csv (tap_live.py, true BPM unknown), and writes
 results/real_taps.md with:
 - lag-1 autocorrelation of consecutive intervals per session, within segments (grid model
   predicts about -0.5, interval model about 0) and the mean across sessions
   with a bootstrap 95% CI (sessions resampled with replacement);
 - the error of all estimators against the true BPM, after the first 4 taps.
+  Sessions with unknown true BPM are in the lag-1 analysis only.
 
 Every estimator gets Mixxx's TapFilter reset rule: an interval over 2000 ms
 discards the history, and a new segment starts at the tap after the gap.
@@ -44,9 +46,11 @@ def bootstrap_ci_of_mean(values: list[float], rng: np.random.Generator) -> tuple
     return float(low), float(high)
 
 
-def parse_file_name(path: Path) -> tuple[str, float]:
-    """<name>_<bpm>_<n>[_k].csv -> (name, bpm)."""
+def parse_file_name(path: Path) -> tuple[str, float | None]:
+    """<name>_<bpm>_<n>[_k].csv -> (name, bpm); <name>_live_<timestamp>.csv -> (name, None)."""
     parts = path.stem.split("_")
+    if parts[1] == "live":
+        return parts[0], None
     return parts[0], float(parts[1])
 
 
@@ -88,10 +92,23 @@ def lag1_within_segments(taps: np.ndarray) -> float:
     return float(numerator / denominator)
 
 
-def analyze_session(taps: np.ndarray, bpm: float) -> dict:
-    period = 60000.0 / bpm
+def analyze_session(taps: np.ndarray, bpm: float | None) -> dict:
+    """bpm = None means the true tempo is unknown: only lag-1 and interval stats."""
     intervals = np.diff(taps)
+    # Without a known tempo, the median interval stands in for the true period
+    # when deciding which intervals are irregular.
+    period = 60000.0 / bpm if bpm is not None else float(np.median(intervals))
     ratio = intervals / period
+    regular = (ratio >= IRREGULAR_LOW) & (ratio <= IRREGULAR_HIGH)
+    result = {
+        "taps": len(taps),
+        "irregular_intervals": int(np.sum(~regular)),
+        "interval_sd_ms": float(np.std(intervals[regular], ddof=1)),
+        "lag1": lag1_within_segments(taps),
+        "not_locked": None,    # can't tell without the true BPM
+    }
+    if bpm is None:
+        return result
     # Error of the BPM shown after each tap, using only the current segment,
     # and only once that segment has 5 taps (when Mixxx would show a BPM).
     running_error = {name: [] for name in ESTIMATORS}
@@ -102,28 +119,24 @@ def analyze_session(taps: np.ndarray, bpm: float) -> dict:
             continue
         for name, estimator in ESTIMATORS.items():
             running_error[name].append(60000.0 / estimator(segment) - bpm)
-    regular = (ratio >= IRREGULAR_LOW) & (ratio <= IRREGULAR_HIGH)
     final_error = {name: errors[-1] for name, errors in running_error.items()}
-    return {
-        "taps": len(taps),
-        "irregular_intervals": int(np.sum(~regular)),
-        "interval_sd_ms": float(np.std(intervals[regular], ddof=1)),
+    result.update({
         # Every estimator is far off in the same session: the tapper was not
         # tapping at the stated tempo, so this is not an estimator problem.
         "not_locked": all(abs(e) > NOT_LOCKED_FRACTION * bpm for e in final_error.values()),
         "running_error": running_error,
-        "lag1": lag1_within_segments(taps),
         "final_error": final_error,
         "running_rms": {name: float(np.sqrt(np.mean(np.square(errors))))
                         for name, errors in running_error.items()},
-    }
+    })
+    return result
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "tap_recording" / "data")
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "real_taps.md")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     sessions = []
     for path in sorted(args.data_dir.glob("*.csv")):
@@ -138,13 +151,18 @@ def main() -> None:
         sys.exit(f"No usable sessions in {args.data_dir}")
 
     names = list(ESTIMATORS)
+    known = [s for s in sessions if s["bpm"] is not None]
+    unknown = [s for s in sessions if s["bpm"] is None]
     lines = [
         "# Real tapping data",
         "",
         f"{len(sessions)} sessions. Errors in BPM. Estimates are taken after every tap "
         f"from tap {FIRST_SHOWN_TAP} on (when Mixxx first shows a BPM).",
         f"Irregular = intervals outside {IRREGULAR_LOW} to {IRREGULAR_HIGH} x the true "
-        "period (missed beats, double taps).",
+        "period (missed beats, double taps); for sessions with unknown true BPM the "
+        "median interval is used instead.",
+        f"{len(unknown)} of {len(sessions)} sessions have unknown true BPM (tap_live.py "
+        "without --bpm): they are in the lag-1 analysis only, not in the error tables.",
         "",
         "## Lag-1 autocorrelation of intervals",
         "",
@@ -161,9 +179,11 @@ def main() -> None:
         "|---|---|---|---|---|---|---|",
     ]
     for s in sessions:
-        lines.append(f"| {s['file']} | {s['bpm']:g} | {s['taps']} | "
+        true_bpm = "unknown" if s["bpm"] is None else f"{s['bpm']:g}"
+        locked_text = {None: "n/a", True: "YES", False: "no"}[s["not_locked"]]
+        lines.append(f"| {s['file']} | {true_bpm} | {s['taps']} | "
                      f"{s['irregular_intervals']} | {s['interval_sd_ms']:.1f} | "
-                     f"{'YES' if s['not_locked'] else 'no'} | {s['lag1']:.3f} |")
+                     f"{locked_text} | {s['lag1']:.3f} |")
 
     locked = [s for s in sessions if not s["not_locked"]]
     groups = [("all sessions", sessions),
@@ -184,13 +204,15 @@ def main() -> None:
                          "need at least 2 sessions for a CI")
 
     lines += ["", "## RMS error of the estimate shown after each tap (tap 5 to the end)", "",
+              f"Known true BPM only ({len(known)} sessions).", "",
               "| session | " + " | ".join(names) + " |",
               "|---|" + "---|" * len(names)]
-    for s in sessions:
+    for s in known:
         lines.append(f"| {s['file']} | " +
                      " | ".join(f"{s['running_rms'][n]:.3f}" for n in names) + " |")
     # Pooled: RMS over every shown estimate from every session in the group.
     for label, group in groups:
+        group = [s for s in group if s["bpm"] is not None]
         if group:
             pooled = [np.sqrt(np.mean(np.square(np.concatenate(
                 [s["running_error"][n] for s in group])))) for n in names]
@@ -200,7 +222,7 @@ def main() -> None:
     lines += ["", "## Signed error of the final estimate (all taps)", "",
               "| session | " + " | ".join(names) + " |",
               "|---|" + "---|" * len(names)]
-    for s in sessions:
+    for s in known:
         lines.append(f"| {s['file']} | " +
                      " | ".join(f"{s['final_error'][n]:+.3f}" for n in names) + " |")
 

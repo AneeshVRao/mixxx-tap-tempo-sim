@@ -27,6 +27,56 @@
 
 Simulation and analysis code were written with AI assistance (Claude Code). I designed the study, recorded the tapping data, and reviewed the method and every result.
 
+## Testing it yourself
+
+You don't need to know any statistics for this. You tap along to music and the
+tool shows three BPM numbers side by side.
+
+**Install** (needs Python 3.12):
+
+```
+git clone https://github.com/AneeshVRao/mixxx-tap-tempo-sim.git
+cd mixxx-tap-tempo-sim
+pip install -r requirements.txt
+```
+
+On Linux, tkinter (the window library) may need an extra package, for example
+`sudo apt install python3-tk`.
+
+**Run:**
+
+```
+python tap_live.py --name yourname
+```
+
+If you are tapping to a track whose BPM you know, add it, and the tool also shows
+how far off each method is:
+
+```
+python tap_live.py --name yourname --bpm 128
+```
+
+**Use:** play any music and tap the spacebar on the beat. From the 5th tap the
+window shows the BPM from each of the three methods. Watch how quickly each one
+settles and how much it jumps when you mistime a tap, skip a beat or hit the key
+twice. A pause of more than 2 seconds starts over, just like Mixxx. Press Esc when
+you are done to see the final BPMs; press Esc again to close the window.
+
+**Share:** your taps are saved in `tap_recording/data/` as
+`yourname_live_<date-time>.csv`. Attach those files to a comment on
+[mixxxdj/mixxx#10010](https://github.com/mixxxdj/mixxx/issues/10010). If you used
+`--bpm`, say which BPM in the comment, because the file name does not record it.
+
+**The three methods, in plain language:**
+- **mixxx_iqm** is what Mixxx does today: it takes the gaps between your recent
+  taps, throws away the shortest and longest quarter, and averages the rest.
+- **robust_mean** takes the time from your first tap to your last and divides it by
+  the number of beats, after fixing obvious slips: a gap about twice as long counts
+  as two beats (a missed tap), and a very short gap (a double tap) is merged into
+  the next one.
+- **robust_least_squares** lays a straight line through all your tap times and
+  reads the tempo off its slope, after ignoring taps that are far off the beat.
+
 Evidence for Mixxx issue #10010 ("increase BPM tap filter length"). This repo
 simulates a DJ tapping along to a beat and compares how close six estimators get
 to the true tempo.
@@ -35,7 +85,7 @@ Reproduce everything (plots, table, `summary.json`) with one command:
 
 ```
 pip install -r requirements.txt
-python -m pytest        # 45 tests, includes Mixxx's own IQM test vectors
+python -m pytest        # 47 tests, includes Mixxx's own IQM test vectors
 python simulate.py      # takes several minutes, random seed 20261207
 ```
 
